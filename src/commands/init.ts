@@ -146,6 +146,7 @@ export default async function run(_args: ParsedArgs): Promise<void> {
         exportSchedule: DEFAULT_EXPORT_SCHEDULE,
         exportMode: "snapshot",
         logLevel: "info",
+        autoDiscover: false,
         contributionRetentionDays: 30,
         profiles: { enabled: false, anonymizeOthers: true },
         distillation: {

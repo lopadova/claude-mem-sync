@@ -746,6 +746,7 @@ Created by `mem-sync init` or manually. See `templates/config.example.json` for 
 | `exportMode` | `"snapshot"` \| `"delta"` | `"snapshot"` | `snapshot`: full filtered set, skipped when unchanged; `delta`: only observations not yet exported or merged |
 | `logLevel` | string | `"info"` | Log verbosity |
 | `claudeMemDbPath` | string | `~/.claude-mem/claude-mem.db` | Path to claude-mem's database |
+| `autoDiscover` | boolean | `false` | Opt-in. Before `export`/`import` (without `--project`), add claude-mem projects found in the local DB (and, on import, in the store's `merged/`) to the config, copying the first enabled project's remote/export settings. Never removes projects |
 | `contributionRetentionDays` | number | `30` | Days to keep processed contribution files before auto-cleanup |
 | `profiles.enabled` | boolean | `false` | Enable developer knowledge profile generation |
 | `profiles.anonymizeOthers` | boolean | `true` | Show "your data vs team average" — never name other devs |
