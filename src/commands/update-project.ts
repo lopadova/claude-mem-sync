@@ -1,6 +1,7 @@
 import { createInterface } from "readline";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import type { ParsedArgs } from "../cli";
+import { parseProtocol } from "../core/git";
 import { CONFIG_PATH, DEFAULT_EXPORT_SCHEDULE, PACKAGE_VERSION } from "../core/constants";
 import type { Config, ProjectConfig } from "../types/config";
 
@@ -103,6 +104,13 @@ export default async function run(args: ParsedArgs): Promise<void> {
     }
 
     const currentHost = existing.remote.host || "";
+    const currentProtocol = existing.remote.protocol || "https";
+    let protocol = parseProtocol(await ask("Clone protocol (https/ssh)", currentProtocol));
+    while (!protocol) {
+      console.log('  Please answer "https" or "ssh".');
+      protocol = parseProtocol(await ask("Clone protocol (https/ssh)", currentProtocol));
+    }
+
     const hostAnswer = providerType !== "github"
       ? await ask(`Host (leave blank for ${providerType}.com)`, currentHost)
       : "";
@@ -140,6 +148,7 @@ export default async function run(args: ParsedArgs): Promise<void> {
         branch: branchName,
         autoMerge,
         ...(host ? { host } : {}),
+        protocol,
       },
       export: {
         types,

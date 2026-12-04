@@ -37,7 +37,8 @@
               "repo": { "type": "string", "minLength": 1, "description": "Repo in owner/name format" },
               "branch": { "type": "string", "default": "main" },
               "autoMerge": { "type": "boolean", "default": true },
-              "host": { "type": "string", "description": "Custom host for self-hosted instances (e.g., git.company.com)" }
+              "host": { "type": "string", "description": "Custom host for self-hosted instances (e.g., git.company.com)" },
+              "protocol": { "type": "string", "enum": ["https", "ssh"], "default": "https", "description": "Clone/push over HTTPS or SSH (git@host:owner/repo.git, uses your SSH keys)" }
             }
           },
           "export": {
