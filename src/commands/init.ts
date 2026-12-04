@@ -144,6 +144,7 @@ export default async function run(_args: ParsedArgs): Promise<void> {
         maintenancePruneScoreThreshold: 0.3,
         mergeCapPerProject: 500,
         exportSchedule: DEFAULT_EXPORT_SCHEDULE,
+        exportMode: "snapshot",
         logLevel: "info",
         contributionRetentionDays: 30,
         profiles: { enabled: false, anonymizeOthers: true },

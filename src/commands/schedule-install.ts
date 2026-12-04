@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "fs";
-import { join } from "path";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "fs";
+import { isAbsolute, join } from "path";
 import { homedir } from "os";
 import { spawnCommand, spawnWithStdin } from "../core/compat";
 import { loadConfig } from "../core/config";
@@ -47,20 +47,20 @@ async function installSystemd(entries: ReturnType<typeof getDefaultEntries>): Pr
   const unitDir = join(homedir(), ".config", "systemd", "user");
   mkdirSync(unitDir, { recursive: true });
 
-  // The user manager's PATH rarely contains ~/.bun/bin or nvm/npm global bins:
-  // resolve mem-sync now and pin PATH so the unit finds both it and its runtime.
-  const which = await spawnCommand(["which", "mem-sync"]).catch(() => null);
-  const resolved = which?.exitCode === 0 ? which.stdout.split("\n")[0].trim() : "";
-  const execPath = resolved.startsWith("/") ? resolved : undefined;
-  if (!execPath) {
-    logger.warn("Could not resolve mem-sync on PATH; units will rely on the systemd user PATH.");
+  // The user manager does not load the shell profile, so ~/.bun/bin or nvm/npm
+  // global bins are usually missing from its PATH. Pin the install that is running
+  // right now (runtime + CLI script) instead of looking mem-sync up on the caller's
+  // PATH, which could resolve to a project-local node_modules/.bin/mem-sync.
+  const execArgv = pinnedExecArgv();
+  if (!execArgv) {
+    logger.warn("Could not determine the running mem-sync install; units will use `/usr/bin/env mem-sync`.");
   }
-  const pathEnv = buildSystemdPath(execPath ?? null, process.execPath);
+  const pathEnv = buildSystemdPath(process.execPath);
 
   for (const entry of entries) {
     writeFileSync(
       join(unitDir, `${entry.name}.service`),
-      generateSystemdService(entry, { execPath, pathEnv }),
+      generateSystemdService(entry, { execArgv, pathEnv }),
       "utf-8",
     );
     writeFileSync(join(unitDir, `${entry.name}.timer`), generateSystemdTimer(entry), "utf-8");
@@ -150,4 +150,11 @@ async function installSchtasks(entries: ReturnType<typeof getDefaultEntries>): P
   }
 
   console.log("\nScheduled tasks installed via Task Scheduler.");
+}
+
+/** [runtime, cli script] of the running process, as absolute real paths, or undefined. */
+function pinnedExecArgv(): string[] | undefined {
+  const script = process.argv[1];
+  if (!script || !isAbsolute(script) || !existsSync(script)) return undefined;
+  return [process.execPath, realpathSync(script)];
 }

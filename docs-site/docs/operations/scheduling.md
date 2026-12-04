@@ -23,7 +23,7 @@ The times come from `global.exportSchedule` and `global.maintenanceSchedule`. Re
 On Linux, `schedule install` prefers systemd user timers whenever `systemctl --user` works, and falls back to cron otherwise.
 
 - Timers use `Persistent=true`: a run missed while the machine was off (or WSL was stopped) runs at the next start.
-- The units pin the absolute path of `mem-sync` and a `PATH` that contains its runtime (Bun or Node), because the systemd user manager does not load your shell profile.
+- The units pin the mem-sync install that ran `schedule install` (absolute runtime + CLI script, never a `PATH` lookup) and a `PATH` that contains that runtime, because the systemd user manager does not load your shell profile.
 - Existing mem-sync cron lines are removed during install, so jobs never run twice after switching from cron.
 - Output is appended to `~/.claude-mem-sync/logs/{export,import,maintain}.log`.
 

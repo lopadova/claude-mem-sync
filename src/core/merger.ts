@@ -31,6 +31,15 @@ export interface EvictionCapOptions {
 }
 
 /**
+ * Composite dedup key: memory_session_id + title + created_at_epoch.
+ * Never use `id` (auto-increment, differs across machines). Single source of truth
+ * for export, merge, profiles and CI.
+ */
+export function dedupKey(obs: Pick<Observation, "memory_session_id" | "title" | "created_at_epoch">): string {
+  return `${obs.memory_session_id}|${obs.title}|${obs.created_at_epoch}`;
+}
+
+/**
  * Deduplicate observations by composite key: memory_session_id + title + created_at_epoch.
  * When duplicates are found, keep the first occurrence.
  */
@@ -39,7 +48,7 @@ export function deduplicateObservations(observations: Observation[]): Observatio
   const result: Observation[] = [];
 
   for (const obs of observations) {
-    const key = `${obs.memory_session_id}|${obs.title}|${obs.created_at_epoch}`;
+    const key = dedupKey(obs);
     if (!seen.has(key)) {
       seen.add(key);
       result.push(obs);

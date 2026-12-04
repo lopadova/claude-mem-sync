@@ -10,6 +10,8 @@ export interface ParsedSchedule {
   dayOfWeek: number | null; // 0=Sunday, 1=Monday, ..., 6=Saturday, null=everyday
   hour: number;
   minute: number;
+  /** Fire every hour at `minute` (`hour`/`dayOfWeek` ignored). Written as "hourly" or "hourly:MM". */
+  hourly?: boolean;
 }
 
 const DAY_MAP: Record<string, number | null> = {
@@ -28,6 +30,13 @@ const DAY_MAP: Record<string, number | null> = {
  */
 export function parseSchedule(schedule: string): ParsedSchedule {
   const parts = schedule.toLowerCase().split(":");
+  if (parts[0] === "hourly" && parts.length <= 2) {
+    const minute = Number(parts[1] ?? 0);
+    if (!Number.isInteger(minute) || minute < 0 || minute > 59) {
+      throw new Error(`Invalid minute "${parts[1]}" in schedule. Expected 0-59.`);
+    }
+    return { dayOfWeek: null, hour: 0, minute, hourly: true };
+  }
   if (parts.length !== 3) {
     throw new Error(`Invalid schedule format: "${schedule}". Expected "day:HH:MM".`);
   }
@@ -63,6 +72,10 @@ export function parseSchedule(schedule: string): ParsedSchedule {
  * If the export is daily, import is also daily at 09:00.
  */
 export function getImportSchedule(exportSchedule: ParsedSchedule): ParsedSchedule {
+  if (exportSchedule.hourly) {
+    // Half an hour after export, so CI has had time to merge
+    return { dayOfWeek: null, hour: 0, minute: (exportSchedule.minute + 30) % 60, hourly: true };
+  }
   if (exportSchedule.dayOfWeek === null) {
     return { dayOfWeek: null, hour: 9, minute: 0 };
   }
@@ -172,6 +185,8 @@ export function generateCrontabEntry(entry: ScheduleEntry): string {
     return `${sched.minute} ${sched.hour} * * 0 ${cmdLine}`;
   }
 
+  if (sched.hourly) return `${sched.minute} * * * * ${cmdLine}`;
+
   if (sched.dayOfWeek === null) {
     // Daily
     return `${sched.minute} ${sched.hour} * * * ${cmdLine}`;
@@ -224,6 +239,12 @@ export function generateLaunchdPlist(entry: ScheduleEntry): string {
     <key>Minute</key><integer>${sched.minute}</integer>
   </dict>`;
     }
+  } else if (sched.hourly) {
+    // Hourly: omit Hour (and Weekday) so it fires every hour at Minute
+    calendarInterval = `  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Minute</key><integer>${sched.minute}</integer>
+  </dict>`;
   } else if (sched.dayOfWeek === null) {
     // Daily: omit Weekday key, just Hour+Minute
     calendarInterval = `  <key>StartCalendarInterval</key>
@@ -293,6 +314,10 @@ export function generateSchtasksCommand(entry: ScheduleEntry): string {
     return `schtasks /create /tn "${safeName}" /tr "${tr}" /sc weekly /d SUN /st ${time} /rl LIMITED /f`;
   }
 
+  if (sched.hourly) {
+    return `schtasks /create /tn "${safeName}" /tr "${tr}" /sc hourly /st ${time} /rl LIMITED /f`;
+  }
+
   if (sched.dayOfWeek === null) {
     return `schtasks /create /tn "${safeName}" /tr "${tr}" /sc daily /st ${time} /rl LIMITED /f`;
   }
@@ -317,6 +342,10 @@ export function generateSchtasksArgs(entry: ScheduleEntry): string[] {
       return [...base, "/sc", "monthly", "/d", String(sched.dayOfMonth)];
     }
     return [...base, "/sc", "weekly", "/d", "SUN"];
+  }
+
+  if (sched.hourly) {
+    return [...base, "/sc", "hourly"];
   }
 
   if (sched.dayOfWeek === null) {
@@ -346,22 +375,28 @@ const SYSTEMD_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** systemd OnCalendar expression for a schedule entry. */
 export function toOnCalendar(sched: ParsedSchedule | MaintenanceSchedule): string {
-  const time = `${String(sched.hour).padStart(2, "0")}:${String(sched.minute).padStart(2, "0")}:00`;
+  const mm = String(sched.minute).padStart(2, "0");
+  const time = `${String(sched.hour).padStart(2, "0")}:${mm}:00`;
   if ("frequency" in sched) {
     // biweekly is treated as weekly, same as the other backends
     return sched.frequency === "monthly"
       ? `*-*-${String(sched.dayOfMonth).padStart(2, "0")} ${time}`
       : `Sun *-*-* ${time}`;
   }
+  if (sched.hourly) return `*-*-* *:${mm}:00`;
   return sched.dayOfWeek === null
     ? `*-*-* ${time}`
     : `${SYSTEMD_DAYS[sched.dayOfWeek]} *-*-* ${time}`;
 }
 
 export interface SystemdServiceOptions {
-  /** Absolute path of the mem-sync binary, resolved at install time. */
-  execPath?: string;
-  /** PATH for the unit (the user manager's PATH rarely includes ~/.bun/bin or nvm). */
+  /**
+   * Absolute argv prefix for ExecStart, e.g. [runtime, cli.js] of the install that
+   * ran `schedule install`. Pinned instead of a PATH lookup, so a project-local
+   * `node_modules/.bin/mem-sync` on the caller's PATH can never be persisted.
+   */
+  execArgv?: string[];
+  /** PATH for the unit (the user manager does not load the shell profile). */
   pathEnv?: string;
 }
 
@@ -370,22 +405,23 @@ function escapeSystemd(value: string): string {
   return value.replace(/%/g, "%%");
 }
 
-/** PATH for systemd units: mem-sync's dir and the JS runtime's dir first, then system dirs. */
-export function buildSystemdPath(binPath: string | null, runtimePath: string): string {
-  const dirs = [
-    ...(binPath ? [posix.dirname(binPath)] : []),
-    posix.dirname(runtimePath),
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-  ];
+/** Quote an ExecStart word when needed (systemd splits on whitespace, honours "..."). */
+function quoteExecArg(arg: string): string {
+  const escaped = escapeSystemd(arg);
+  if (!/[\s"\\]/.test(arg)) return escaped;
+  return `"${escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** PATH for systemd units: the JS runtime's dir first (so git/gh hooks find it), then system dirs. */
+export function buildSystemdPath(runtimePath: string): string {
+  const dirs = [posix.dirname(runtimePath), "/usr/local/bin", "/usr/bin", "/bin"];
   return [...new Set(dirs)].join(":");
 }
 
 export function generateSystemdService(entry: ScheduleEntry, options: SystemdServiceOptions = {}): string {
-  // ExecStart needs an absolute path: prefer the one resolved at install time,
+  // ExecStart needs an absolute path: prefer the install pinned by `schedule install`,
   // otherwise let env resolve mem-sync from the unit's PATH.
-  const exec = options.execPath ?? `/usr/bin/env ${entry.command}`;
+  const argv = [...(options.execArgv ?? ["/usr/bin/env", entry.command]), ...entry.args];
   const env = options.pathEnv ? `Environment=PATH=${escapeSystemd(options.pathEnv)}\n` : "";
   const log = escapeSystemd(entry.logFile);
   return `[Unit]
@@ -393,7 +429,7 @@ Description=${entry.name}
 
 [Service]
 Type=oneshot
-${env}ExecStart=${escapeSystemd(exec)} ${entry.args.join(" ")}
+${env}ExecStart=${argv.map(quoteExecArg).join(" ")}
 StandardOutput=append:${log}
 StandardError=append:${log}
 `;
