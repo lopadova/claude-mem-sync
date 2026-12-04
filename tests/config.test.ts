@@ -124,3 +124,23 @@ describe("getEnabledProjects", () => {
     expect(enabled).toEqual(["a", "c"]);
   });
 });
+
+describe("global.exportMode and exportSchedule validation", () => {
+  const base = (global: object) => ({
+    global: { devName: "alice", ...global },
+    projects: { p: { remote: { repo: "o/r" } } },
+  });
+
+  test("exportMode defaults to snapshot and accepts delta", () => {
+    expect(parseConfig(base({})).global.exportMode).toBe("snapshot");
+    expect(parseConfig(base({ exportMode: "delta" })).global.exportMode).toBe("delta");
+    expect(() => parseConfig(base({ exportMode: "full" }))).toThrow();
+  });
+
+  test("exportSchedule is validated at load time", () => {
+    expect(parseConfig(base({ exportSchedule: "hourly:15" })).global.exportSchedule).toBe("hourly:15");
+    expect(parseConfig(base({ exportSchedule: "everyday:09:30" })).global.exportSchedule).toBe("everyday:09:30");
+    expect(() => parseConfig(base({ exportSchedule: "hourly:75" }))).toThrow();
+    expect(() => parseConfig(base({ exportSchedule: "someday:25:00" }))).toThrow();
+  });
+});

@@ -4,7 +4,7 @@ import { loadConfig, resolveProjectConfig, getEnabledProjects } from "../core/co
 import { openMemDb, queryObservations, epochToIsoString } from "../core/mem-db";
 import { openAccessDb, logExport } from "../core/access-db";
 import { matchesFilter } from "../core/filter";
-import { newSinceLastExport } from "../core/export-delta";
+import { selectForExport } from "../core/export-delta";
 import {
   shallowClone,
   gitAdd,
@@ -167,14 +167,14 @@ async function exportStore(
 
     for (const e of exported) {
       logExport(accessDb, e.projectName, e.count, e.relativePath, pushedTo);
-      console.log(`\nExport complete for "${e.projectName}": ${e.count} new observations -> ${pushedTo}`);
+      console.log(`\nExport complete for "${e.projectName}": ${e.count} observations -> ${pushedTo}`);
     }
   } finally {
     rmSync(repoDir, { recursive: true, force: true });
   }
 }
 
-/** Write the project's new observations into the clone and commit them (no push). */
+/** Write the project's export (per global.exportMode) into the clone and commit it (no push). */
 async function stageProject(
   projectName: string,
   config: Config,
@@ -188,13 +188,15 @@ async function stageProject(
   }
 
   const devDir = join(repoDir, "contributions", projectName, config.global.devName);
-  const delta = newSinceLastExport(
+  // snapshot (default): full set, skipped only if unchanged; delta: only what is new
+  const delta = selectForExport(
+    config.global.exportMode,
     devDir,
     join(repoDir, "merged", projectName, "latest.json"),
     filtered,
   );
   if (delta.length === 0) {
-    console.log(`\nNo new observations for "${projectName}". Nothing to push.`);
+    console.log(`\nNo changes for "${projectName}" since your last export. Nothing to push.`);
     return null;
   }
 
