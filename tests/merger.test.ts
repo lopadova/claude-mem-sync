@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import {
   deduplicateObservations,
   applyEvictionCap,
+  dedupKey,
 } from "../src/core/merger";
 import type { Observation, ScoredObservation } from "../src/types/observation";
 import type { EvictionCapOptions } from "../src/core/merger";
@@ -309,5 +310,11 @@ describe("applyEvictionCap", () => {
       const old = result.find((o) => o.id === 2)!;
       expect(fresh.score).toBeGreaterThan(old.score);
     });
+  });
+});
+
+describe("dedupKey", () => {
+  test("is built from memory_session_id, title and created_at_epoch only", () => {
+    expect(dedupKey({ memory_session_id: "s1", title: "T", created_at_epoch: 42 })).toBe("s1|T|42");
   });
 });

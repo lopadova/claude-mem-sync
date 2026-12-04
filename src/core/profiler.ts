@@ -17,6 +17,7 @@ import type {
 } from "../types/profile";
 import { TYPE_WEIGHTS } from "./constants";
 import { epochToMillis } from "./epoch";
+import { dedupKey } from "./merger";
 
 // ── Contribution Loading ────────────────────────────────────────────
 
@@ -260,12 +261,12 @@ function computeSurvivalRate(
 
   // Build a set of dedup keys from merged observations
   const mergedKeys = new Set(
-    mergedObs.map((obs) => `${obs.memory_session_id}|${obs.title}|${obs.created_at_epoch}`),
+    mergedObs.map(dedupKey),
   );
 
   let survived = 0;
   for (const obs of devObs) {
-    const key = `${obs.memory_session_id}|${obs.title}|${obs.created_at_epoch}`;
+    const key = dedupKey(obs);
     if (mergedKeys.has(key)) survived++;
   }
 
@@ -555,7 +556,7 @@ function deduplicateByKey(obs: Observation[]): Observation[] {
   const seen = new Set<string>();
   const result: Observation[] = [];
   for (const o of obs) {
-    const key = `${o.memory_session_id}|${o.title}|${o.created_at_epoch}`;
+    const key = dedupKey(o);
     if (!seen.has(key)) {
       seen.add(key);
       result.push(o);

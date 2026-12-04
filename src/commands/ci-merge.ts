@@ -1,7 +1,7 @@
 import { join, relative } from "path";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, unlinkSync } from "fs";
 import { sha256 } from "../core/compat";
-import { deduplicateObservations, applyEvictionCap } from "../core/merger";
+import { deduplicateObservations, applyEvictionCap, dedupKey } from "../core/merger";
 import { logger } from "../core/logger";
 import { EXPORT_JSON_VERSION, PACKAGE_VERSION, DEFAULT_MERGE_CAP, DEFAULT_KEEP_TAGS, DEFAULT_CONTRIBUTION_RETENTION_DAYS } from "../core/constants";
 import type { Observation, ExportFile } from "../types/observation";
@@ -261,7 +261,7 @@ function loadContributionFiles(filePaths: string[]): LoadResult {
 
       for (const obs of exportFile.observations) {
         observations.push(obs);
-        const key = `${obs.memory_session_id}|${obs.title}|${obs.created_at_epoch}`;
+        const key = dedupKey(obs);
         if (!devExportMap.has(key)) {
           devExportMap.set(key, new Set());
         }
@@ -309,19 +309,15 @@ function computeDiffusion(
 
   const totalDevs = Math.max(allDevs.size, 1);
   const devCounts = new Map<number, number>();
+  const existingKeys = new Set(existingObservations.map(dedupKey));
 
   for (const obs of deduped) {
-    const key = `${obs.memory_session_id}|${obs.title}|${obs.created_at_epoch}`;
+    const key = dedupKey(obs);
     const devSet = devExportMap.get(key);
     let count = devSet ? devSet.size : 0;
 
     // If the observation existed in the previously merged file, add 1
-    const wasExisting = existingObservations.some(
-      (e) =>
-        e.memory_session_id === obs.memory_session_id &&
-        e.title === obs.title &&
-        e.created_at_epoch === obs.created_at_epoch,
-    );
+    const wasExisting = existingKeys.has(key);
     if (wasExisting && !devSet) {
       count = 1; // At least one dev previously contributed it
     } else if (wasExisting) {
