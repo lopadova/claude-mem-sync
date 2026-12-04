@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { spawnCommand, spawnWithStdin } from "../core/compat";
 import { logger } from "../core/logger";
-import { generateSchtasksRemoveArgs } from "../core/scheduler";
+import { generateSchtasksRemoveArgs, stripMemSyncCronLines } from "../core/scheduler";
 import type { ParsedArgs } from "../cli";
 
 const TASK_NAMES = [
@@ -47,18 +47,13 @@ async function removeSystemd(): Promise<void> {
 
 async function removeCron(): Promise<void> {
   const result = await spawnCommand(["crontab", "-l"]).catch(() => null);
-  if (!result) return; // no crontab binary
+  if (!result || result.exitCode !== 0) return; // no crontab binary, or no crontab at all
 
-  // Remove all claude-mem-sync entries
-  const filtered = result.stdout
-    .split("\n")
-    .filter((line) => {
-      return !line.includes("claude-mem-sync") && !line.includes("mem-sync");
-    })
-    .join("\n")
-    .trim();
+  // Remove all claude-mem-sync entries (leave the crontab untouched if there are none)
+  const { kept, removed } = stripMemSyncCronLines(result.stdout);
+  if (removed === 0) return;
 
-  await spawnWithStdin(["crontab", "-"], filtered ? `${filtered}\n` : "");
+  await spawnWithStdin(["crontab", "-"], kept ? `${kept}\n` : "");
 
   console.log("Removed claude-mem-sync cron entries.");
 }
