@@ -9,6 +9,7 @@
     "maintenancePruneScoreThreshold": 0.3,
     "mergeCapPerProject": 500,
     "exportSchedule": "friday:16:00",
+    "exportMode": "snapshot",
     "logLevel": "info",
     "claudeMemDbPath": "~/.claude-mem/claude-mem.db",
     "contributionRetentionDays": 30
@@ -21,7 +22,8 @@
         "type": "github",
         "repo": "my-org/dev-memories",
         "branch": "main",
-        "autoMerge": true
+        "autoMerge": true,
+        "protocol": "https"
       },
       "export": {
         "types": ["decision", "bugfix", "discovery"],

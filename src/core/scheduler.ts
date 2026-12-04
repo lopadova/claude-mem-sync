@@ -38,7 +38,7 @@ export function parseSchedule(schedule: string): ParsedSchedule {
     return { dayOfWeek: null, hour: 0, minute, hourly: true };
   }
   if (parts.length !== 3) {
-    throw new Error(`Invalid schedule format: "${schedule}". Expected "day:HH:MM".`);
+    throw new Error(`Invalid schedule format: "${schedule}". Expected "day:HH:MM", "hourly" or "hourly:MM".`);
   }
 
   const [dayStr, hourStr, minuteStr] = parts;
