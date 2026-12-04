@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import { join } from "path";
+import { join, posix } from "path";
 import { LOGS_DIR, CONFIG_DIR } from "./constants";
 
 // ---------------------------------------------------------------------------
@@ -358,16 +358,44 @@ export function toOnCalendar(sched: ParsedSchedule | MaintenanceSchedule): strin
     : `${SYSTEMD_DAYS[sched.dayOfWeek]} *-*-* ${time}`;
 }
 
-export function generateSystemdService(entry: ScheduleEntry): string {
-  // ExecStart needs an absolute path; env resolves mem-sync from the user manager's PATH
+export interface SystemdServiceOptions {
+  /** Absolute path of the mem-sync binary, resolved at install time. */
+  execPath?: string;
+  /** PATH for the unit (the user manager's PATH rarely includes ~/.bun/bin or nvm). */
+  pathEnv?: string;
+}
+
+/** systemd expands % specifiers in unit files; a literal % must be written as %%. */
+function escapeSystemd(value: string): string {
+  return value.replace(/%/g, "%%");
+}
+
+/** PATH for systemd units: mem-sync's dir and the JS runtime's dir first, then system dirs. */
+export function buildSystemdPath(binPath: string | null, runtimePath: string): string {
+  const dirs = [
+    ...(binPath ? [posix.dirname(binPath)] : []),
+    posix.dirname(runtimePath),
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+  ];
+  return [...new Set(dirs)].join(":");
+}
+
+export function generateSystemdService(entry: ScheduleEntry, options: SystemdServiceOptions = {}): string {
+  // ExecStart needs an absolute path: prefer the one resolved at install time,
+  // otherwise let env resolve mem-sync from the unit's PATH.
+  const exec = options.execPath ?? `/usr/bin/env ${entry.command}`;
+  const env = options.pathEnv ? `Environment=PATH=${escapeSystemd(options.pathEnv)}\n` : "";
+  const log = escapeSystemd(entry.logFile);
   return `[Unit]
 Description=${entry.name}
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/env ${entry.command} ${entry.args.join(" ")}
-StandardOutput=append:${entry.logFile}
-StandardError=append:${entry.logFile}
+${env}ExecStart=${escapeSystemd(exec)} ${entry.args.join(" ")}
+StandardOutput=append:${log}
+StandardError=append:${log}
 `;
 }
 
@@ -383,4 +411,16 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 `;
+}
+
+/**
+ * Drop every mem-sync line from a crontab. Used both by `schedule remove` and when
+ * `schedule install` migrates a Linux host from cron to systemd timers, so jobs
+ * never run twice.
+ */
+export function stripMemSyncCronLines(crontab: string): { kept: string; removed: number } {
+  const lines = crontab.split("\n");
+  const kept = lines.filter((line) => !line.includes("mem-sync"));
+  const removed = lines.filter((line) => line.includes("mem-sync")).length;
+  return { kept: kept.join("\n").trim(), removed };
 }
