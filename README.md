@@ -13,6 +13,7 @@
 
 - [Why This Exists](#why-this-exists)
 - [What It Does](#what-it-does)
+- [What's New in v1.3.0](#whats-new-in-v130)
 - [Step-by-Step Setup Guide](#step-by-step-setup-guide)
   - [Step 1: Install Prerequisites](#step-1-install-prerequisites)
   - [Step 2: Install the Claude Code Plugin](#step-2-install-the-claude-code-plugin)
@@ -86,9 +87,10 @@ Developer A                    GitHub (shared repo)              Developer B
 - **Intelligent eviction** — scoring system prevents unbounded DB growth
 - **Deduplication** — composite key dedup across developers
 - **Access tracking** — PostToolUse hook tracks which memories Claude actually uses
-- **Cross-platform scheduling** — automatic export/import via systemd timers, cron, launchd, or Task Scheduler
+- **Cross-platform scheduling** — automatic export/import via systemd timers, cron, launchd, or Task Scheduler, weekly, daily or hourly
+- **Quiet, efficient exports** — one clone/push per shared repo, and no commit when nothing changed since your last export
 - **PR review mode** — optional human review before memories enter the shared repo
-- **Multi-provider support** — GitHub, GitLab, and Bitbucket (including self-hosted)
+- **Multi-provider support** — GitHub, GitLab, and Bitbucket (including self-hosted), over HTTPS or SSH
 - **CI merge bot** — templates for GitHub Actions, GitLab CI, and Bitbucket Pipelines
 - **Web dashboard** — 9-tab dark-theme UI with charts, heatmaps, profiles, and analytics
 - **Rich analytics** — type distribution, access patterns, developer contributions, observation scoring
@@ -96,6 +98,25 @@ Developer A                    GitHub (shared repo)              Developer B
 - **Knowledge distillation** — LLM-powered extraction of CLAUDE.md rules and knowledge docs from team observations
 - **Team insights** — knowledge gaps detection, concept coverage heatmaps, bus-factor risk analysis
 - **Configurable cleanup** — automatic retention policy for old contribution files
+
+---
+
+## What's New in v1.3.0
+
+Thanks to [@H3mul](https://github.com/H3mul) for the contributions behind this release ([#20](https://github.com/lopadova/claude-mem-sync/pull/20), [#21](https://github.com/lopadova/claude-mem-sync/pull/21), [#22](https://github.com/lopadova/claude-mem-sync/pull/22)).
+
+| Feature | What it does | How to use it |
+|---------|--------------|---------------|
+| **SSH remotes** | Clone and push with your SSH keys (`git@host:owner/repo.git`) instead of HTTPS credentials. | `"remote": { "protocol": "ssh" }`, or answer `ssh` in `mem-sync init` / `add-project` / `update-project` |
+| **No hanging scheduled jobs** | When no terminal is attached, git never waits for a password or passphrase: it fails fast and logs the error. | Automatic. A `GIT_SSH_COMMAND` you set is respected |
+| **systemd timers on Linux** | `schedule install` uses systemd user timers when available (cron otherwise). Missed runs catch up after the machine wakes, and old cron lines are removed. | Re-run `mem-sync schedule install` |
+| **Hourly cadence** | Export every hour at a given minute, import 30 minutes later, on every OS. | `"exportSchedule": "hourly"` or `"hourly:15"` |
+| **One clone per shared repo** | Projects that share a team repo are exported with one clone and one push (or one PR/MR). | Automatic |
+| **Skip unchanged exports** | A scheduled export with nothing new creates no file and no commit. | Automatic |
+| **`exportMode`** | `snapshot` (default) exports the full filtered set. `delta` exports only observations not yet exported or merged: smaller files, but weaker passive eviction (see [Eviction & Scoring](#eviction--scoring)). | `"global": { "exportMode": "delta" }` |
+| **Config validated at load** | A malformed `exportSchedule` (e.g. `hourly:75`) is rejected when the config loads. | Automatic |
+
+**Upgrading from 1.1.x / 1.2.0:** no config changes are needed, because new options default to the previous behaviour. On Linux, re-run `mem-sync schedule install` to move from cron to systemd timers.
 
 ---
 
@@ -254,6 +275,7 @@ The wizard will ask you:
 3. **Project configuration** — for each project you want to sync:
    - **Project name** — a short identifier (e.g., `my-app`, `backend-api`)
    - **Remote repo** — the GitHub repo in `owner/name` format (e.g., `my-org/dev-memories`)
+   - **Clone protocol** — `https` (default) or `ssh` to use your SSH keys
    - **Auto-merge** — `yes` to push directly, `no` to create Pull Requests for review
    - **Export filters** — which observation types/keywords/tags to export
 
@@ -268,6 +290,7 @@ Here's what a typical config looks like after the wizard:
     "evictionKeepTagged": ["#keep"],
     "mergeCapPerProject": 500,
     "exportSchedule": "friday:16:00",
+    "exportMode": "snapshot",
     "logLevel": "info",
     "profiles": { "enabled": false, "anonymizeOthers": true },
     "distillation": { "enabled": false, "allowExternalApi": false }
@@ -279,7 +302,8 @@ Here's what a typical config looks like after the wizard:
         "type": "github",
         "repo": "my-org/dev-memories",
         "branch": "main",
-        "autoMerge": true
+        "autoMerge": true,
+        "protocol": "https"
       },
       "export": {
         "types": ["decision", "bugfix", "feature", "discovery"],
@@ -426,9 +450,12 @@ mem-sync export --project my-app
 This will:
 1. Query your local claude-mem database
 2. Filter observations based on your config
-3. Clone the shared repo
-4. Write a JSON file to `contributions/my-app/alice/2026-03-19T18-30-00.json`
-5. Git commit and push
+3. Clone the shared repo (once per repo, even with `--all` and several projects sharing it)
+4. Compare with your last contribution: if nothing changed, stop here (no file, no commit)
+5. Write a JSON file to `contributions/my-app/alice/2026-03-19T18-30-00.json`
+6. Git commit and push (one push, or one PR/MR, per shared repo), then delete the temporary clone
+
+> **Tip**: `--dry-run` and `preview` show everything that matches your filters; they don't clone the repo, so they skip the "unchanged" check.
 
 #### 6.3 — Verify on GitHub
 
@@ -651,6 +678,25 @@ mem-sync schedule install
 # To remove them later
 mem-sync schedule remove
 ```
+
+The cadence comes from `global.exportSchedule`: `friday:16:00` (weekly), `everyday:09:00` (daily), `hourly` or `hourly:15` (every hour at that minute; import runs 30 minutes later). Re-run `mem-sync schedule install` after changing it.
+
+#### Linux (systemd user timers)
+
+On Linux, `schedule install` creates `~/.config/systemd/user/claude-mem-sync-{export,import,maintain}.{service,timer}` and enables the timers. If you were on cron before, the old mem-sync cron lines are removed automatically.
+
+```bash
+# See the next/last runs
+systemctl --user list-timers 'claude-mem-sync-*'
+
+# Read a job's output
+journalctl --user -u claude-mem-sync-export.service
+
+# Keep timers running while you are logged out (run once)
+loginctl enable-linger $USER
+```
+
+> **SSH remotes in scheduled jobs**: jobs can't type a passphrase. Make an SSH agent available to the systemd user manager (`SSH_AUTH_SOCK`) or use a key without a passphrase; otherwise the job fails fast and logs the error.
 
 #### Manual: Linux (cron)
 
@@ -954,6 +1000,8 @@ score = (type_weight * 0.4) + (recency_weight * 0.3) + (diffusion_weight * 0.3)
 
 `diffusion_weight = devs_who_have_it / total_devs`
 
+> **`exportMode` and diffusion**: diffusion is measured from what developers export. With the default `exportMode: "snapshot"` everyone keeps exporting what they hold, so the signal stays meaningful. With `exportMode: "delta"` nobody re-exports already merged observations, so diffusion stops growing and passive eviction falls back mostly on type and recency.
+
 ### #keep — Protecting Critical Memories
 
 Observations with `#keep` in their title, narrative, or text get `score = Infinity` and are never pruned.
@@ -1126,6 +1174,22 @@ Or set `autoMerge: true` to use direct push instead of PR/MR mode.
 ### "No observations match export filters"
 
 Check your filter config. Use `mem-sync preview` to see what matches. All empty filters = nothing exported (safe default).
+
+### "No changes for … since your last export. Nothing to push."
+
+Not an error: the observations matching your filters are identical to your newest contribution file, so no file and no commit were created. With `exportMode: "delta"` this message means nothing new since your last export or the merged file.
+
+### SSH export fails with "Permission denied (publickey)" or "Host key verification failed"
+
+Check `remote.protocol: "ssh"` and that `ssh -T git@github.com` (or your host) works from the same user. In scheduled jobs no prompt can be answered: the host key must already be in `~/.ssh/known_hosts`, and the key must be loaded in an agent visible to the scheduler or have no passphrase.
+
+### systemd timers don't run
+
+Run `systemctl --user list-timers 'claude-mem-sync-*'` and `journalctl --user -u claude-mem-sync-export.service`. If the timers only run while you are logged in, enable lingering once with `loginctl enable-linger $USER`. If you moved or reinstalled mem-sync, re-run `mem-sync schedule install`: the units point at the install that created them.
+
+### "Invalid schedule format" when loading the config
+
+`global.exportSchedule` must be `day:HH:MM` (a weekday or `everyday`), `hourly`, or `hourly:MM` (minute 0-59).
 
 ### Hook not tracking accesses
 
