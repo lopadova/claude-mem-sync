@@ -21,6 +21,30 @@ export function buildCloneUrl(remote: RemoteConfig): string {
   return `https://${host}/${remote.repo}.git`;
 }
 
+/** Parse a wizard answer into a clone protocol; null when it is neither https nor ssh. */
+export function parseProtocol(answer: string): RemoteConfig["protocol"] | null {
+  const value = answer.trim().toLowerCase();
+  return value === "https" || value === "ssh" ? value : null;
+}
+
+/**
+ * Environment for git child processes. Interactive runs (a TTY on stdin) keep the
+ * user's environment so git/ssh can still prompt. Scheduled runs (cron, systemd,
+ * launchd, Task Scheduler) must never hang on a credential or passphrase prompt,
+ * so they fail fast instead and the error lands in the log.
+ */
+export function gitEnv(
+  interactive: boolean = Boolean(process.stdin.isTTY),
+  base: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv | undefined {
+  if (interactive) return undefined;
+  return {
+    ...base,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_SSH_COMMAND: base.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
+  };
+}
+
 // ── Internal helpers ──────────────────────────────────────────────────
 
 async function runCommand(
@@ -29,7 +53,7 @@ async function runCommand(
 ): Promise<{ stdout: string; stderr: string }> {
   logger.debug("runCommand", { cmd, cwd: options.cwd });
 
-  const result = await spawnCommand(cmd, options);
+  const result = await spawnCommand(cmd, { ...options, env: gitEnv() });
 
   if (result.exitCode !== 0) {
     const errMsg = `Command failed (exit ${result.exitCode}): ${cmd.join(" ")}\nstderr: ${result.stderr}`;
