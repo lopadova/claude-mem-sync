@@ -28,9 +28,22 @@ sequenceDiagram
 Use `remote.autoMerge: false` until filters and review policy are validated.
 :::
 
-## Incremental export
+## What an export contains
 
-Each export writes only observations that are in neither your newest contribution file for that project nor `merged/<project>/latest.json`. If nothing is new, no file and no commit is created, so scheduled exports stay quiet.
+`global.exportMode` picks one of two behaviours:
+
+| Mode | Writes | Skips the commit when |
+| --- | --- | --- |
+| `snapshot` (default) | every observation that matches your filters | the set is identical to your newest contribution file |
+| `delta` | only observations in neither your newest contribution file nor `merged/<project>/latest.json` | nothing is new |
+
+Either way, a scheduled export with nothing to share creates no file and no commit.
+
+::: callout warning "Delta and passive eviction"
+In passive eviction mode CI ranks observations partly by diffusion: how many developers export the same observation. With `delta`, nobody re-exports what is already merged, so diffusion no longer grows and eviction relies on type and recency. Keep `snapshot` if you rely on passive eviction; choose `delta` for the smallest files and commits.
+:::
+
+`mem-sync export --dry-run` and `mem-sync preview` show everything that matches your filters; they do not clone the store, so they do not apply this comparison.
 
 ## One checkout per store
 

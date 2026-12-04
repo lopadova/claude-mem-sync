@@ -16,7 +16,8 @@
         "maintenancePruneOlderThanDays": { "type": "integer", "minimum": 1, "default": 90 },
         "maintenancePruneScoreThreshold": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.3 },
         "mergeCapPerProject": { "type": "integer", "minimum": 1, "default": 500 },
-        "exportSchedule": { "type": "string", "default": "friday:16:00" },
+        "exportSchedule": { "type": "string", "default": "friday:16:00", "description": "day:HH:MM (weekday or everyday), hourly, or hourly:MM" },
+        "exportMode": { "type": "string", "enum": ["snapshot", "delta"], "default": "snapshot", "description": "snapshot: export the full filtered set, skipped when unchanged since your last export. delta: export only observations not in your last export nor in merged/latest.json" },
         "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info" },
         "claudeMemDbPath": { "type": "string", "default": "~/.claude-mem/claude-mem.db" }
       }

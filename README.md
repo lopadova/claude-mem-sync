@@ -696,7 +696,8 @@ Created by `mem-sync init` or manually. See `templates/config.example.json` for 
 | `maintenancePruneOlderThanDays` | number | `90` | Max age for low-value observations |
 | `maintenancePruneScoreThreshold` | number | `0.3` | Score threshold for pruning |
 | `mergeCapPerProject` | number | `500` | Max observations in merged output |
-| `exportSchedule` | string | `"friday:16:00"` | Default export schedule |
+| `exportSchedule` | string | `"friday:16:00"` | Export schedule: `day:HH:MM` (weekday or `everyday`), `hourly`, or `hourly:MM` |
+| `exportMode` | `"snapshot"` \| `"delta"` | `"snapshot"` | `snapshot`: full filtered set, skipped when unchanged; `delta`: only observations not yet exported or merged |
 | `logLevel` | string | `"info"` | Log verbosity |
 | `claudeMemDbPath` | string | `~/.claude-mem/claude-mem.db` | Path to claude-mem's database |
 | `contributionRetentionDays` | number | `30` | Days to keep processed contribution files before auto-cleanup |
