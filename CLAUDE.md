@@ -39,7 +39,7 @@ Developer Machine                    Shared Git Repo
 - **Only the import pipeline writes** to claude-mem's DB (with transaction rollback safety)
 - access.db (`~/.claude-mem-sync/access.db`) is our own tracking DB — never touches claude-mem's schema
 - All SQLite connections use `PRAGMA busy_timeout = 5000` for WAL contention handling
-- Dedup uses composite key: `sdk_session_id + title + created_at_epoch` (NOT the auto-increment `id`)
+- Dedup uses composite key: `memory_session_id + title + created_at_epoch` (`dedupKey()`) (NOT the auto-increment `id`)
 
 ## Project structure
 
@@ -61,8 +61,9 @@ src/
     filter.ts             — OR-based filter: type/keyword/tag matching
     scoring.ts            — Eviction scoring (hook mode + passive mode)
     merger.ts             — Dedup + cap enforcement with eviction
-    git.ts                — Git operations via Bun.spawn (array args, NO shell)
-    scheduler.ts          — Cross-platform cron/launchd/schtasks generation
+    git.ts                — Git operations via spawnCommand (array args, NO shell); HTTPS or SSH clone URLs; non-interactive env for scheduled runs
+    scheduler.ts          — Cross-platform systemd/cron/launchd/schtasks generation (weekly, daily, hourly)
+    export-delta.ts       — exportMode selection: snapshot (skip if unchanged) or delta
     profiler.ts           — Profile computation from contribution/merged files
     distiller.ts          — LLM API integration + output rendering
     dashboard-server.ts   — HTTP server with 16 API routes + 9-tab SPA
@@ -132,7 +133,7 @@ tests/
 
 ```bash
 bun install              # Install deps
-bun test                 # Run all tests (95 tests, ~130ms)
+bun test                 # Run all tests (173 tests, ~100ms)
 bun test --watch         # Watch mode
 bunx tsc --noEmit        # Type check
 bun src/cli.ts --help    # CLI smoke test
@@ -176,6 +177,8 @@ Key paths:
 - `~/.claude-mem-sync/logs/` — log files
 - `~/.claude-mem/claude-mem.db` — claude-mem's DB (default path, configurable)
 
+Notable options: `global.exportMode` (`snapshot` default | `delta` — delta weakens passive diffusion), `global.exportSchedule` (`day:HH:MM` | `hourly[:MM]`, validated at load), `remote.protocol` (`https` | `ssh`). On Linux `schedule install` prefers systemd user timers (pinning the running install) and falls back to cron.
+
 New config sections (under `global`):
 ```json
 "profiles": { "enabled": false, "anonymizeOthers": true },
@@ -201,12 +204,12 @@ Output directories:
 2. **All SQL uses parameterized queries** (`?` placeholders) — no string interpolation
 3. **All shell commands use array args** via `spawnCommand()` from compat.ts — never pass strings to a shell
 4. **All filters default to empty = no export** — never leak data by default
-5. **Run `bun test` after any change** — all 95 tests must pass
+5. **Run `bun test` after any change** — all tests must pass
 6. **Run `bunx tsc --noEmit` after any change** — zero type errors
 7. **Never import `bun:sqlite` directly** — use `createDatabase()` from `src/core/compat.ts` which auto-detects Bun vs Node.js
 8. **Never use `Bun.*` APIs directly** — use the wrappers in `src/core/compat.ts` (spawnCommand, sha256, copyFile, getFileSize, readAllStdin)
 9. **The hook must never block Claude** — 5s timeout, all errors caught silently, nothing written to stdout (stdout goes back to Claude Code)
-10. **Composite dedup key** is `sdk_session_id + title + created_at_epoch` — never use the `id` field for dedup (differs across machines)
+10. **Composite dedup key** is `memory_session_id + title + created_at_epoch` via `dedupKey()` in `src/core/merger.ts` — never re-implement it, never use the `id` field for dedup (differs across machines)
 11. **Keep deps minimal** — Zod (required), better-sqlite3 (optional, Node.js only)
 
 ## Specs and docs
