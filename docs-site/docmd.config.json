@@ -181,6 +181,11 @@
           "icon": "database-zap"
         },
         {
+          "title": "Scheduling",
+          "path": "/operations/scheduling",
+          "icon": "clock"
+        },
+        {
           "title": "Troubleshooting",
           "path": "/operations/troubleshooting",
           "icon": "circle-alert"

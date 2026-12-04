@@ -1,5 +1,5 @@
 import { homedir } from "os";
-import { join } from "path";
+import { join, posix } from "path";
 import { LOGS_DIR, CONFIG_DIR } from "./constants";
 
 // ---------------------------------------------------------------------------
@@ -336,4 +336,91 @@ export function generateSchtasksRemoveCommand(taskName: string): string {
  */
 export function generateSchtasksRemoveArgs(taskName: string): string[] {
   return ["/delete", "/tn", taskName, "/f"];
+}
+
+// ---------------------------------------------------------------------------
+// Linux — systemd user timers
+// ---------------------------------------------------------------------------
+
+const SYSTEMD_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** systemd OnCalendar expression for a schedule entry. */
+export function toOnCalendar(sched: ParsedSchedule | MaintenanceSchedule): string {
+  const time = `${String(sched.hour).padStart(2, "0")}:${String(sched.minute).padStart(2, "0")}:00`;
+  if ("frequency" in sched) {
+    // biweekly is treated as weekly, same as the other backends
+    return sched.frequency === "monthly"
+      ? `*-*-${String(sched.dayOfMonth).padStart(2, "0")} ${time}`
+      : `Sun *-*-* ${time}`;
+  }
+  return sched.dayOfWeek === null
+    ? `*-*-* ${time}`
+    : `${SYSTEMD_DAYS[sched.dayOfWeek]} *-*-* ${time}`;
+}
+
+export interface SystemdServiceOptions {
+  /** Absolute path of the mem-sync binary, resolved at install time. */
+  execPath?: string;
+  /** PATH for the unit (the user manager's PATH rarely includes ~/.bun/bin or nvm). */
+  pathEnv?: string;
+}
+
+/** systemd expands % specifiers in unit files; a literal % must be written as %%. */
+function escapeSystemd(value: string): string {
+  return value.replace(/%/g, "%%");
+}
+
+/** PATH for systemd units: mem-sync's dir and the JS runtime's dir first, then system dirs. */
+export function buildSystemdPath(binPath: string | null, runtimePath: string): string {
+  const dirs = [
+    ...(binPath ? [posix.dirname(binPath)] : []),
+    posix.dirname(runtimePath),
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+  ];
+  return [...new Set(dirs)].join(":");
+}
+
+export function generateSystemdService(entry: ScheduleEntry, options: SystemdServiceOptions = {}): string {
+  // ExecStart needs an absolute path: prefer the one resolved at install time,
+  // otherwise let env resolve mem-sync from the unit's PATH.
+  const exec = options.execPath ?? `/usr/bin/env ${entry.command}`;
+  const env = options.pathEnv ? `Environment=PATH=${escapeSystemd(options.pathEnv)}\n` : "";
+  const log = escapeSystemd(entry.logFile);
+  return `[Unit]
+Description=${entry.name}
+
+[Service]
+Type=oneshot
+${env}ExecStart=${escapeSystemd(exec)} ${entry.args.join(" ")}
+StandardOutput=append:${log}
+StandardError=append:${log}
+`;
+}
+
+export function generateSystemdTimer(entry: ScheduleEntry): string {
+  // Persistent=true: run missed jobs on next start (e.g. WSL was down)
+  return `[Unit]
+Description=${entry.name} schedule
+
+[Timer]
+OnCalendar=${toOnCalendar(entry.schedule)}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+`;
+}
+
+/**
+ * Drop every mem-sync line from a crontab. Used both by `schedule remove` and when
+ * `schedule install` migrates a Linux host from cron to systemd timers, so jobs
+ * never run twice.
+ */
+export function stripMemSyncCronLines(crontab: string): { kept: string; removed: number } {
+  const lines = crontab.split("\n");
+  const kept = lines.filter((line) => !line.includes("mem-sync"));
+  const removed = lines.filter((line) => line.includes("mem-sync")).length;
+  return { kept: kept.join("\n").trim(), removed };
 }
