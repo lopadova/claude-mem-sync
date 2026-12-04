@@ -61,11 +61,12 @@ export interface SpawnResult {
 /** Spawn a command with array args (no shell). Returns stdout/stderr/exitCode. */
 export function spawnCommand(
   cmd: string[],
-  options: { cwd?: string } = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<SpawnResult> {
   return new Promise((resolve, reject) => {
     const proc = nodeSpawn(cmd[0], cmd.slice(1), {
       cwd: options.cwd,
+      env: options.env,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
