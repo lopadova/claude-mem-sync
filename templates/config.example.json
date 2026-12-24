@@ -12,6 +12,7 @@
     "exportMode": "snapshot",
     "logLevel": "info",
     "claudeMemDbPath": "~/.claude-mem/claude-mem.db",
+    "autoDiscover": false,
     "contributionRetentionDays": 30
   },
   "projects": {
