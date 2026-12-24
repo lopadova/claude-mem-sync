@@ -11,11 +11,11 @@ import type { Config } from "../types/config";
  * Opt-in (global.autoDiscover): register claude-mem projects that aren't in the
  * config yet, using global.discoverTemplate (or else the first enabled project's remote/export settings).
  * Sources: the local claude-mem DB, plus (store: true) the store's merged/ dirs.
- * Persists to the config file. Never removes projects.
+ * Persists to the config file unless dryRun. Never removes projects.
  */
 export async function discoverProjects(
   config: Config,
-  opts: { skip?: boolean; store?: boolean; configPath?: string } = {},
+  opts: { skip?: boolean; store?: boolean; dryRun?: boolean; configPath?: string } = {},
 ): Promise<Config> {
   if (!config.global.autoDiscover || opts.skip) return config;
   const first = getEnabledProjects(config)[0];
@@ -52,12 +52,18 @@ export async function discoverProjects(
     }
   }
 
-  const added = [...names].filter((n) => !(n in config.projects));
+  // A project may be registered under another name via memProject
+  const known = new Set(Object.entries(config.projects).flatMap(([n, p]) => [n, p.memProject ?? n]));
+  const added = [...names].filter((n) => !known.has(n));
   if (added.length === 0) return config;
 
   const projects = { ...config.projects };
-  for (const n of added) projects[n] = structuredClone(tpl);
+  for (const n of added) projects[n] = { ...structuredClone(tpl), memProject: undefined }; // memProject is the template project's own DB name
   const next = { ...config, projects };
+  if (opts.dryRun) {
+    console.log(`Auto-discover: would add ${added.join(", ")}`);
+    return next;
+  }
   writeFileSync(opts.configPath ?? CONFIG_PATH, JSON.stringify(next, null, 2) + "\n", "utf-8");
   logger.info(`Auto-discover: added ${added.length} project(s)`, { added });
   console.log(`Auto-discover: added ${added.join(", ")}`);

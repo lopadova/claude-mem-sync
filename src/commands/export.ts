@@ -31,7 +31,7 @@ interface Exported {
 }
 
 export default async function run(args: ParsedArgs): Promise<void> {
-  const config = await discoverProjects(loadConfig(), { skip: !!args.project, store: false });
+  const config = await discoverProjects(loadConfig(), { skip: !!args.project, store: false, dryRun: args.dryRun });
   const projectNames = args.project ? [args.project] : getEnabledProjects(config);
 
   if (projectNames.length === 0) {

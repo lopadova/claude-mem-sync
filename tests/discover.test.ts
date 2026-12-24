@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -33,6 +33,23 @@ describe("discoverProjects", () => {
     expect(next.projects.fresh).toEqual(next.projects.known);
     const saved = JSON.parse(readFileSync(configPath, "utf-8"));
     expect(saved.projects.fresh.export.tags).toEqual(["#shared"]);
+  });
+
+  test("dry run returns discovered projects without writing the config", async () => {
+    const path = join(home, "dry-run.json");
+    const next = await discoverProjects(mk(true), { configPath: path, dryRun: true });
+    expect(Object.keys(next.projects).sort()).toEqual(["fresh", "known"]);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  test("memProject aliases count as known and are not copied to new projects", async () => {
+    const cfg = parseConfig({
+      global: { devName: "a", claudeMemDbPath: dbPath, autoDiscover: true },
+      projects: { alias: { memProject: "known", remote: { repo: "o/r" } } },
+    });
+    const next = await discoverProjects(cfg, { configPath });
+    expect(Object.keys(next.projects).sort()).toEqual(["alias", "fresh"]);
+    expect(next.projects.fresh.memProject).toBeUndefined();
   });
 
   test("global.discoverTemplate lets discovery start from an empty projects block", async () => {

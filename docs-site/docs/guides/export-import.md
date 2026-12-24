@@ -45,6 +45,35 @@ In passive eviction mode CI ranks observations partly by diffusion: how many dev
 
 `mem-sync export --dry-run` and `mem-sync preview` show everything that matches your filters; they do not clone the store, so they do not apply this comparison.
 
+## Auto-discovering projects
+
+By default only projects listed in your config are synced. With `global.autoDiscover: true`, `export` and `import` first add missing projects to `~/.claude-mem-sync/config.json`:
+
+- **export** adds every project found in your local claude-mem database;
+- **import** also adds every project under `merged/` in the store repo.
+
+New projects use the `remote` and `export` settings from `global.discoverTemplate`, or copy the first enabled project when no template is set. With a template, `projects` can start empty:
+
+```json
+{
+  "global": {
+    "devName": "alice",
+    "autoDiscover": true,
+    "discoverTemplate": {
+      "remote": { "repo": "my-org/dev-memories" },
+      "export": { "tags": ["#shared"] }
+    }
+  },
+  "projects": {}
+}
+```
+
+Discovery never removes or changes existing projects. To keep a project out, list it with `"enabled": false`. Discovery is skipped with `--project`, and `mem-sync export --dry-run` shows discovered projects without saving them. `mem-sync preview` does not run discovery.
+
+::: callout warning "Every local project is shared"
+Discovered projects export to the shared store as soon as their observations match the filters. On a machine that also holds personal or client work, use an explicit tag filter such as `#shared` instead of broad `types`.
+:::
+
 ## One checkout per store
 
 Projects that share a store repo are exported together: one clone, one push (or one PR/MR listing every project) per store. Each project still gets its own commit.
